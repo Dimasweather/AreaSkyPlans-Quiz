@@ -112,7 +112,7 @@ export const drawQuizQuestion = createServerFn({ method: "POST" })
     `;
     await sql`
       insert into quiz_seen (player_key, question_id)
-      values (${data.playerKey}, ${row.id})
+      values (${playerKey}, ${row.id})
       on conflict (player_key, question_id) do update set seen_at = now()
     `;
     return { ok: true as const, drawId, prompt: row.prompt, choices };
