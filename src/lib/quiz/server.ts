@@ -95,7 +95,9 @@ export const drawQuizQuestion = createServerFn({ method: "POST" })
         }>`
           select id, prompt, choice_a, choice_b, choice_c, choice_d
           from quiz_questions
-          where category = ${data.category} and active = true
+          where category = ${data.category}
+            and difficulty = ${data.difficulty}
+            and active = true
           order by random()
           limit 1
         `
