@@ -45,3 +45,14 @@ export const authMiddleware = createMiddleware({ type: "function" })
     const userId = await requireUserId(context.bearerToken);
     return next({ context: { userId } });
   });
+
+
+/** Configure ADMIN_USER_IDS as comma-separated verified Better Auth user IDs.
+ * Access is denied when the variable is unset or the user is not listed. */
+export const adminMiddleware = createMiddleware({ type: "function" })
+  .middleware([authMiddleware])
+  .server(async ({ next, context }) => {
+    const allowed = (process.env.ADMIN_USER_IDS ?? "").split(",").map((id) => id.trim()).filter(Boolean);
+    if (!allowed.includes(context.userId)) throw new Error("Forbidden: administrator access required");
+    return next();
+  });
