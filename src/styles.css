@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Source Sans 3", "Segoe UI", sans-serif;
+  --color-bg: #f6f1e7;
+  --color-navy: #0c1a2b;
+  --color-navy-2: #163049;
+  --color-paper: #fffdf8;
+  --color-fg: #0c1a2b;
+  --color-muted: #5c6b7a;
+  --color-line: #e0d5c4;
+  --color-teal: #157f76;
+  --color-gold: #e09400;
+  --color-gold-soft: #f8e7c2;
+  --color-ok: #1f7a4d;
+  --color-ok-bg: #e5f4ec;
+  --color-bad: #9b3030;
+  --color-bad-bg: #f8e6e6;
+  --radius-sm: 0.375rem;
+}
+
+@layer base {
+  html,
+  body {
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    min-height: 100%;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  .btn-primary {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-sm);
+    background: var(--color-gold);
+    padding: 0.5rem 1.1rem;
+    font-weight: 700;
+    color: var(--color-fg);
+  }
+
+  .btn-primary:disabled {
+    opacity: 0.45;
+  }
+
+  .btn-quiet {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--color-line);
+    background: var(--color-paper);
+    padding: 0.5rem 1rem;
+    font-weight: 600;
+    color: var(--color-fg);
+  }
+}
