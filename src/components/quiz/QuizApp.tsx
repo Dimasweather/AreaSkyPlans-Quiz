@@ -26,15 +26,6 @@ import {
 import { drawQuizQuestion, gradeQuizAnswer } from "@/lib/quiz/server";
 import type { CategoryId } from "@/lib/quiz/types";
 
-function playerId() {
-  const key = "asp-player";
-  const existing = localStorage.getItem(key);
-  if (existing) return existing;
-  const next = crypto.randomUUID();
-  localStorage.setItem(key, next);
-  return next;
-}
-
 type Phase = "welcome" | "pick" | "play" | "results" | "final";
 type Round = "regular" | "big";
 
@@ -102,7 +93,6 @@ export function QuizApp() {
         data: {
           category: cat,
           difficulty: kind === "big" ? "hard" : "easy",
-          playerKey: playerId(),
         },
       });
       if (!result.ok) throw new Error(result.error);
@@ -145,15 +135,16 @@ export function QuizApp() {
     let hit = choice === presented.correctIndex;
     if (drawId) {
       setLoading(true);
-      const graded = await gradeQuizAnswer({ data: { drawId, choice } });
-      setLoading(false);
-      if (graded.ok) {
+      try {
+        const graded = await gradeQuizAnswer({ data: { drawId, choice } });
+        if (!graded.ok) throw new Error("Answer verification failed");
         hit = graded.correct;
-        setFeedback({
-          correct: graded.correct,
-          explanation: graded.explanation,
-          correctChoice: graded.correctChoice,
-        });
+        setFeedback({ correct: graded.correct, explanation: graded.explanation, correctChoice: graded.correctChoice });
+      } catch {
+        hit = false;
+        setFeedback({ correct: false, explanation: "We couldn't verify this answer with the server. No points were awarded.", correctChoice: "" });
+      } finally {
+        setLoading(false);
       }
     }
     const gained = hit ? pointsEach : 0;
