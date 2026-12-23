@@ -16,7 +16,6 @@ import { CATEGORIES } from "@/lib/quiz/categories";
 import {
   BIG_COUNT,
   BIG_POINTS,
-  drawQuestion,
   readBestScore,
   REGULAR_COUNT,
   REGULAR_POINTS,
@@ -64,6 +63,7 @@ export function QuizApp() {
     null,
   );
   const [loading, setLoading] = useState(false);
+  const [questionError, setQuestionError] = useState<string | null>(null);
 
   useEffect(() => {
     setBest(readBestScore());
@@ -86,6 +86,9 @@ export function QuizApp() {
     setIndex(nextIndex);
     setPicked(null);
     setFeedback(null);
+    setQuestionError(null);
+    setPresented(null);
+    setDrawId(null);
     setPhase("play");
     setLoading(true);
     try {
@@ -112,7 +115,8 @@ export function QuizApp() {
       });
     } catch {
       setDrawId(null);
-      setPresented(drawQuestion(cat, kind, used));
+      setPresented(null);
+      setQuestionError("We couldn't load a verified question. Please try again.");
     }
     setLoading(false);
   }
@@ -130,22 +134,20 @@ export function QuizApp() {
   }
 
   async function chooseAnswer(choice: number) {
-    if (!presented || picked !== null) return;
+    if (!presented || !drawId || picked !== null || loading) return;
     setPicked(choice);
-    let hit = choice === presented.correctIndex;
-    if (drawId) {
-      setLoading(true);
-      try {
-        const graded = await gradeQuizAnswer({ data: { drawId, choice } });
-        if (!graded.ok) throw new Error("Answer verification failed");
-        hit = graded.correct;
-        setFeedback({ correct: graded.correct, explanation: graded.explanation, correctChoice: graded.correctChoice });
-      } catch {
-        hit = false;
-        setFeedback({ correct: false, explanation: "We couldn't verify this answer with the server. No points were awarded.", correctChoice: "" });
-      } finally {
-        setLoading(false);
-      }
+    let hit = false;
+    setLoading(true);
+    try {
+      const graded = await gradeQuizAnswer({ data: { drawId, choice } });
+      if (!graded.ok) throw new Error("Answer verification failed");
+      hit = graded.correct;
+      setFeedback({ correct: graded.correct, explanation: graded.explanation, correctChoice: graded.correctChoice });
+    } catch {
+      hit = false;
+      setFeedback({ correct: false, explanation: "We couldn't verify this answer with the server. No points were awarded.", correctChoice: "" });
+    } finally {
+      setLoading(false);
     }
     const gained = hit ? pointsEach : 0;
     const nextScore = score + gained;
@@ -276,6 +278,22 @@ export function QuizApp() {
 
         {phase === "play" && loading && !presented && (
           <p className="text-muted">Loading a question…</p>
+        )}
+
+        {phase === "play" && questionError && !loading && (
+          <section className="border border-line bg-paper p-5" role="alert">
+            <p className="font-semibold text-bad">{questionError}</p>
+            <button
+              type="button"
+              onClick={() => {
+                if (activeCategory) void beginRound(round, activeCategory, index);
+              }}
+              className="btn-primary mt-4"
+              disabled={!activeCategory}
+            >
+              Try again
+            </button>
+          </section>
         )}
 
         {phase === "results" && (
@@ -553,7 +571,7 @@ function PlayCard({
               {loading ? "Checking…" : hit ? "Correct" : "Not quite"}
             </p>
             <p className="mt-1 text-base leading-relaxed">{explain}</p>
-            <button type="button" onClick={onNext} className="btn-primary mt-4">
+            <button type="button" onClick={onNext} disabled={loading} className="btn-primary mt-4 disabled:opacity-50">
               {index + 1 === total ? (round === "regular" ? "Choose Big Quiz" : "See round results") : "Next question"}
             </button>
           </div>
