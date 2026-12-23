@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getSql } from "@/lib/db";
 import { QUESTIONS } from "./bank";
 import type { CategoryId } from "./types";
+import { authMiddleware, adminMiddleware } from "@/lib/auth/middleware";
 
 const CATEGORIES = [
   "tech",
@@ -51,16 +52,16 @@ async function seedIfEmpty() {
 }
 
 export const drawQuizQuestion = createServerFn({ method: "POST" })
-  .validator((input: { category: string; difficulty: string; playerKey: string }) => {
+  .middleware([authMiddleware])
+  .validator((input: { category: string; difficulty: string }) => {
     if (!isCategory(input.category) || !isDifficulty(input.difficulty)) {
       throw new Error("Unknown category or difficulty");
     }
-    const playerKey = input.playerKey.slice(0, 64);
-    if (!playerKey) throw new Error("Missing player");
-    return { category: input.category, difficulty: input.difficulty, playerKey };
+    return { category: input.category, difficulty: input.difficulty };
   })
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     await seedIfEmpty();
+    const playerKey = context.userId;
     const sql = await getSql();
     const rows = await sql<{
       id: string;
@@ -76,7 +77,7 @@ export const drawQuizQuestion = createServerFn({ method: "POST" })
         and difficulty = ${data.difficulty}
         and active = true
         and id not in (
-          select question_id from quiz_seen where player_key = ${data.playerKey}
+          select question_id from quiz_seen where player_key = ${playerKey}
         )
       order by random()
       limit 1
@@ -106,8 +107,8 @@ export const drawQuizQuestion = createServerFn({ method: "POST" })
     const choices = order.map((index) => raw[index]!);
     const drawId = crypto.randomUUID();
     await sql`
-      insert into quiz_draws (id, question_id, order_json)
-      values (${drawId}, ${row.id}, ${JSON.stringify(order)})
+      insert into quiz_draws (id, question_id, order_json, player_key)
+      values (${drawId}, ${row.id}, ${JSON.stringify(order)}, ${playerKey})
     `;
     await sql`
       insert into quiz_seen (player_key, question_id)
@@ -118,14 +119,16 @@ export const drawQuizQuestion = createServerFn({ method: "POST" })
   });
 
 export const gradeQuizAnswer = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
   .validator((input: { drawId: string; choice: number }) => {
-    if (!input.drawId || input.choice < 0 || input.choice > 3) throw new Error("Bad answer");
+    if (typeof input.drawId !== "string" || input.drawId.length > 64 || !Number.isInteger(input.choice) || input.choice < 0 || input.choice > 3) throw new Error("Bad answer");
     return input;
   })
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     const sql = await getSql();
     const draws = await sql<{ question_id: string; order_json: string }>`
-      select question_id, order_json from quiz_draws where id = ${data.drawId}
+      delete from quiz_draws where id = ${data.drawId} and player_key = ${context.userId}
+      returning question_id, order_json
     `;
     const draw = draws[0];
     if (!draw) return { ok: false as const, error: "That question expired" };
@@ -154,7 +157,8 @@ export const gradeQuizAnswer = createServerFn({ method: "POST" })
     };
   });
 
-export const quizBankStats = createServerFn({ method: "GET" }).handler(async () => {
+export const quizBankStats = createServerFn({ method: "GET" })
+  .middleware([adminMiddleware]).handler(async () => {
   await seedIfEmpty();
   const sql = await getSql();
   const totals = await sql<{ n: number; active: number }>`
@@ -183,6 +187,7 @@ export const quizBankStats = createServerFn({ method: "GET" }).handler(async () 
 });
 
 export const setQuestionActive = createServerFn({ method: "POST" })
+  .middleware([adminMiddleware])
   .validator((input: { id: string; active: boolean }) => input)
   .handler(async ({ data }) => {
     const sql = await getSql();
@@ -190,7 +195,8 @@ export const setQuestionActive = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-export const listQuestions = createServerFn({ method: "GET" }).handler(async () => {
+export const listQuestions = createServerFn({ method: "GET" })
+  .middleware([adminMiddleware]).handler(async () => {
   await seedIfEmpty();
   const sql = await getSql();
   return sql<{
@@ -254,9 +260,13 @@ async function generateBatch(category: CategoryId, difficulty: Difficulty) {
     for (const item of parsed.questions ?? []) {
       const choices = item.choices ?? [];
       const answer = item.answer;
-      if (!item.prompt || choices.length !== 4 || new Set(choices).size !== 4) continue;
+      const cleanPrompt = typeof item.prompt === "string" ? item.prompt.trim() : "";
+      const cleanChoices = choices.map((choice) => typeof choice === "string" ? choice.trim() : "");
+      const cleanExplain = typeof item.explain === "string" ? item.explain.trim() : "";
+      if (cleanPrompt.length < 8 || cleanPrompt.length > 300 || cleanChoices.length !== 4 || cleanChoices.some((choice) => choice.length < 1 || choice.length > 180)) continue;
+      if (new Set(cleanChoices.map((choice) => choice.toLowerCase())).size !== 4) continue;
       if (answer !== 0 && answer !== 1 && answer !== 2 && answer !== 3) continue;
-      if (!item.explain) continue;
+      if (cleanExplain.length < 5 || cleanExplain.length > 600) continue;
       const id = `ai-${crypto.randomUUID()}`;
       const inserted = await sql<{ id: string }>`
         insert into quiz_questions (
@@ -264,12 +274,12 @@ async function generateBatch(category: CategoryId, difficulty: Difficulty) {
           choice_a, choice_b, choice_c, choice_d,
           correct_index, explanation, active
         )
-        select ${id}, ${item.prompt}, ${category}, ${difficulty},
-          ${choices[0]}, ${choices[1]}, ${choices[2]}, ${choices[3]},
-          ${answer}, ${item.explain}, true
+        select ${id}, ${cleanPrompt}, ${category}, ${difficulty},
+          ${cleanChoices[0]}, ${cleanChoices[1]}, ${cleanChoices[2]}, ${cleanChoices[3]},
+          ${answer}, ${cleanExplain}, true
         where not exists (
           select 1 from quiz_questions
-          where category = ${category} and lower(prompt) = lower(${item.prompt})
+          where category = ${category} and lower(prompt) = lower(${cleanPrompt})
         )
         returning id
       `;
@@ -285,6 +295,7 @@ async function generateBatch(category: CategoryId, difficulty: Difficulty) {
 }
 
 export const replenishQuizBank = createServerFn({ method: "POST" })
+  .middleware([adminMiddleware])
   .validator((input: { category?: string; difficulty?: string }) => input ?? {})
   .handler(async ({ data }) => {
     await seedIfEmpty();
