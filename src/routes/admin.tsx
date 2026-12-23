@@ -13,13 +13,16 @@ function Admin() {
   const [total, setTotal] = useState(0);
 
   async function refresh() {
-    const stats = await quizBankStats();
-    const list = await listQuestions();
-    setActive(stats.active);
-    setTotal(stats.total);
-    setRows(list);
-    const failed = stats.jobs.filter((job) => job.status === "failed").length;
-    setNote(`${stats.active} active of ${stats.total}. Recent failed jobs: ${failed}.`);
+    try {
+      const stats = await quizBankStats();
+      const list = await listQuestions();
+      setActive(stats.active); setTotal(stats.total); setRows(list);
+      const failed = stats.jobs.filter((job) => job.status === "failed").length;
+      setNote(stats.active + " active of " + stats.total + ". Recent failed jobs: " + failed + ".");
+    } catch {
+      setNote("Access denied or unable to load the question bank. Configure administrator access to continue.");
+      setRows([]);
+    }
   }
 
   return (
@@ -40,9 +43,8 @@ function Admin() {
             type="button"
             className="btn-quiet"
             onClick={() =>
-              void replenishQuizBank({ data: { category: "weather", difficulty: "medium" } }).then((result) =>
-                setNote(result.note || `Saved ${result.saved} new questions.`),
-              )
+              void replenishQuizBank({ data: { category: "weather", difficulty: "medium" } }).then((result) => setNote(result.note || ("Saved " + result.saved + " new questions.")))
+              .catch(() => setNote("Generation denied or failed. Check administrator access and server logs."))
             }
           >
             Generate a Weather batch
@@ -58,7 +60,7 @@ function Admin() {
               <button
                 type="button"
                 className="mt-2 text-sm font-semibold text-teal"
-                onClick={() => void setQuestionActive({ data: { id: row.id, active: !row.active } }).then(refresh)}
+                onClick={() => void setQuestionActive({ data: { id: row.id, active: !row.active } }).then(refresh).catch(() => setNote("Unable to update this question."))}
               >
                 {row.active ? "Disable" : "Enable"}
               </button>
